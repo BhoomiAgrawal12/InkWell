@@ -85,7 +85,7 @@ export function DocumentsPage() {
         </div>
       </div>
       <p className="muted small import-hint">
-        Import turns a <strong>.txt</strong>, <strong>.md</strong> or <strong>.docx</strong> file (up to 5 MB) into a new
+        Import turns a <strong>.txt</strong>, <strong>.md</strong> or <strong>.docx</strong> file (up to 4 MB) into a new
         editable document.
       </p>
 

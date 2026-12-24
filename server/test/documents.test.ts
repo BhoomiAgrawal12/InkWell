@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
-import { setup } from "./helpers.js";
+import { setup, type TestContext } from "./helpers.js";
 
-let ctx: ReturnType<typeof setup>;
-beforeEach(() => {
-  ctx = setup();
+let ctx: TestContext;
+beforeEach(async () => {
+  ctx = await setup();
+});
+afterEach(async () => {
+  await ctx.db.close();
 });
 
 describe("auth", () => {

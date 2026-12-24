@@ -8,6 +8,7 @@ import type { DB } from "./db.js";
 import { authRouter, loadUser, requireUser } from "./auth.js";
 import { documentsRouter } from "./documents.js";
 import { HttpError } from "./errors.js";
+import { MAX_UPLOAD_BYTES } from "./importer.js";
 
 export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   const app = express();
@@ -19,8 +20,8 @@ export function createApp(db: DB, opts: { staticDir?: string } = {}) {
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.use("/api/auth", authRouter(db));
   app.use("/api/documents", documentsRouter(db));
-  app.get("/api/users", requireUser, (req, res) => {
-    const users = db.prepare("SELECT id, name, email FROM users WHERE id != ? ORDER BY name").all(req.user!.id);
+  app.get("/api/users", requireUser, async (req, res) => {
+    const users = await db.query("SELECT id, name, email FROM users WHERE id <> $1 ORDER BY name", [req.user!.id]);
     res.json({ users });
   });
   app.use("/api", (_req, _res, next) => next(new HttpError(404, "Not found")));
@@ -44,7 +45,7 @@ function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFun
   }
   if (err instanceof multer.MulterError) {
     const status = err.code === "LIMIT_FILE_SIZE" ? 413 : 400;
-    const message = err.code === "LIMIT_FILE_SIZE" ? "File is too large (5 MB max)" : err.message;
+    const message = err.code === "LIMIT_FILE_SIZE" ? `File is too large (${MAX_UPLOAD_BYTES / 1024 / 1024} MB max)` : err.message;
     return res.status(status).json({ error: message });
   }
   if (err instanceof SyntaxError && "body" in err) {

@@ -28,12 +28,14 @@ const loginSchema = z.object({
 });
 
 export function loadUser(db: DB) {
-  const findSession = db.prepare(
-    `SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`,
-  );
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     const token = req.cookies?.[SESSION_COOKIE];
-    if (token) req.user = findSession.get(token) as User | undefined;
+    if (token) {
+      req.user = await db.one<User>(
+        "SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = $1",
+        [token],
+      );
+    }
     next();
   };
 }
@@ -46,16 +48,17 @@ export function requireUser(req: Request, _res: Response, next: NextFunction) {
 export function authRouter(db: DB) {
   const router = Router();
 
-  router.post("/login", (req, res) => {
+  router.post("/login", async (req, res) => {
     const { email, password } = loginSchema.parse(req.body);
-    const row = db.prepare("SELECT id, email, name, password_hash FROM users WHERE email = ?").get(email) as
-      | (User & { password_hash: string })
-      | undefined;
+    const row = await db.one<User & { password_hash: string }>(
+      "SELECT id, email, name, password_hash FROM users WHERE email = $1",
+      [email],
+    );
     if (!row || !verifyPassword(password, row.password_hash)) {
       throw new HttpError(401, "Incorrect email or password");
     }
     const token = randomBytes(32).toString("hex");
-    db.prepare("INSERT INTO sessions (token, user_id) VALUES (?, ?)").run(token, row.id);
+    await db.query("INSERT INTO sessions (token, user_id) VALUES ($1, $2)", [token, row.id]);
     res.cookie(SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",
@@ -65,9 +68,9 @@ export function authRouter(db: DB) {
     res.json({ user: { id: row.id, email: row.email, name: row.name } });
   });
 
-  router.post("/logout", (req, res) => {
+  router.post("/logout", async (req, res) => {
     const token = req.cookies?.[SESSION_COOKIE];
-    if (token) db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    if (token) await db.query("DELETE FROM sessions WHERE token = $1", [token]);
     res.clearCookie(SESSION_COOKIE);
     res.status(204).end();
   });

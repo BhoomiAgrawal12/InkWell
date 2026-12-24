@@ -2,8 +2,8 @@ import request from "supertest";
 import { openDatabase, DEMO_PASSWORD } from "../src/db.js";
 import { createApp } from "../src/app.js";
 
-export function setup() {
-  const db = openDatabase(":memory:");
+export async function setup() {
+  const db = await openDatabase({ dataDir: "memory" });
   const app = createApp(db);
 
   async function loginAs(email: string) {
@@ -15,3 +15,5 @@ export function setup() {
 
   return { db, app, loginAs };
 }
+
+export type TestContext = Awaited<ReturnType<typeof setup>>;
