@@ -5,6 +5,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { api, type Doc } from "../api";
 import { Toolbar } from "../components/Toolbar";
+import { ShareDialog } from "../components/ShareDialog";
 import { useAutosave, type SaveStatus } from "../useAutosave";
 import { timeAgo } from "../time";
 
@@ -47,6 +48,7 @@ function DocumentEditor({ initial }: { initial: Doc }) {
   const [doc, setDoc] = useState(initial);
   const [title, setTitle] = useState(initial.title);
   const titleRef = useRef<HTMLInputElement>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const readOnly = doc.role === "viewer";
   const { status, error, queue, saveNow } = useAutosave(initial, setDoc);
 
@@ -121,7 +123,14 @@ function DocumentEditor({ initial }: { initial: Doc }) {
             )}
           </div>
         </div>
+        {doc.role === "owner" && (
+          <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
+            Share
+          </button>
+        )}
       </div>
+
+      {shareOpen && <ShareDialog doc={{ ...doc, title }} onClose={() => setShareOpen(false)} />}
 
       {status === "error" && (
         <div className="alert alert-error banner">
