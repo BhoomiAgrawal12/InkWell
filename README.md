@@ -1,4 +1,4 @@
-# Ajaia Docs
+# InkWell
 
 A small, focused document editor for teams. You can write a doc, format it, import a file, and share it with a teammate as an editor or a viewer. Everything saves on its own as you type.
 
