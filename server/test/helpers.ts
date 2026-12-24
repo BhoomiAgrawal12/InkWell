@@ -2,9 +2,10 @@ import request from "supertest";
 import { openDatabase, DEMO_PASSWORD } from "../src/db.js";
 import { createApp } from "../src/app.js";
 
-export async function setup() {
+/** Snapshots on every save by default, so history tests don't need to wait 5 minutes. */
+export async function setup(opts: { snapshotIntervalSeconds?: number } = {}) {
   const db = await openDatabase({ dataDir: "memory" });
-  const app = createApp(db);
+  const app = createApp(db, { snapshotIntervalSeconds: opts.snapshotIntervalSeconds ?? 0 });
 
   async function loginAs(email: string) {
     const agent = request.agent(app);

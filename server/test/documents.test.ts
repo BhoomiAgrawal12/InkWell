@@ -143,3 +143,71 @@ describe("demo reset", () => {
     expect(body.owned.map((d: { id: string }) => d.id)).toEqual([WELCOME_DOC_ID]);
   });
 });
+
+describe("version history", () => {
+  async function docWithTwoSaves() {
+    const alice = await ctx.loginAs("alice@ajaia.dev");
+    const { body: doc } = await alice.post("/api/documents").send({ title: "Plan" });
+    await alice.patch(`/api/documents/${doc.id}`).send({ content: "<p>first draft</p>", version: 1 });
+    const { body: latest } = await alice.patch(`/api/documents/${doc.id}`).send({ content: "<p>second draft</p>", version: 2 });
+    return { alice, doc: latest };
+  }
+
+  it("keeps earlier states and restores one, without losing the current state", async () => {
+    const { alice, doc } = await docWithTwoSaves();
+
+    const { body: list } = await alice.get(`/api/documents/${doc.id}/versions`);
+    // The empty brand-new state isn't kept; the first real draft is.
+    expect(list.versions).toHaveLength(1);
+    expect(list.versions[0]).toMatchObject({ version: 2, saved_by_name: "Alice Johnson" });
+
+    const { body: preview } = await alice.get(`/api/documents/${doc.id}/versions/${list.versions[0].id}`);
+    expect(preview.content).toBe("<p>first draft</p>");
+
+    const restored = await alice
+      .post(`/api/documents/${doc.id}/versions/${list.versions[0].id}/restore`)
+      .send({ version: doc.version });
+    expect(restored.status).toBe(200);
+    expect(restored.body.content).toBe("<p>first draft</p>");
+    expect(restored.body.version).toBe(doc.version + 1);
+
+    // The state that was replaced is now in history too, so the restore can be undone.
+    const { body: after } = await alice.get(`/api/documents/${doc.id}/versions`);
+    const contents = await Promise.all(
+      after.versions.map(async (v: { id: number }) => (await alice.get(`/api/documents/${doc.id}/versions/${v.id}`)).body.content),
+    );
+    expect(contents).toContain("<p>second draft</p>");
+  });
+
+  it("lets viewers browse history but not restore it", async () => {
+    const { alice, doc } = await docWithTwoSaves();
+    await alice.post(`/api/documents/${doc.id}/shares`).send({ email: "bob@ajaia.dev", role: "viewer" });
+    const bob = await ctx.loginAs("bob@ajaia.dev");
+    const carol = await ctx.loginAs("carol@ajaia.dev");
+
+    const { body: list } = await bob.get(`/api/documents/${doc.id}/versions`);
+    expect(list.versions).toHaveLength(1);
+    const restore = await bob.post(`/api/documents/${doc.id}/versions/${list.versions[0].id}/restore`).send({ version: doc.version });
+    expect(restore.status).toBe(403);
+    expect((await carol.get(`/api/documents/${doc.id}/versions`)).status).toBe(404);
+  });
+
+  it("refuses to restore over changes it hasn't seen", async () => {
+    const { alice, doc } = await docWithTwoSaves();
+    const { body: list } = await alice.get(`/api/documents/${doc.id}/versions`);
+    const stale = await alice.post(`/api/documents/${doc.id}/versions/${list.versions[0].id}/restore`).send({ version: 1 });
+    expect(stale.status).toBe(409);
+  });
+
+  it("keeps at most one snapshot per interval so autosave doesn't flood history", async () => {
+    await ctx.db.close();
+    ctx = await setup({ snapshotIntervalSeconds: 300 });
+    const alice = await ctx.loginAs("alice@ajaia.dev");
+    const { body: doc } = await alice.post("/api/documents").send({ content: "<p>v1</p>" });
+    for (let v = 1; v <= 4; v++) {
+      await alice.patch(`/api/documents/${doc.id}`).send({ content: `<p>v${v + 1}</p>`, version: v });
+    }
+    const { body } = await alice.get(`/api/documents/${doc.id}/versions`);
+    expect(body.versions).toHaveLength(1);
+  });
+});
