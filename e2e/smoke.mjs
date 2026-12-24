@@ -98,7 +98,9 @@ alice.once("dialog", (d) => d.accept());
 await panel.getByRole("button", { name: "Restore this version" }).click();
 await panel.getByRole("button", { name: "← All versions" }).waitFor({ state: "detached" });
 ok(!(await alice.locator(".tiptap").innerText()).includes("Draft note to undo"), "restore puts the earlier version back in the editor");
-ok((await panel.locator("button.history-item").count()) >= 2, "the replaced version is kept in history");
+// The list reloads after a restore; wait for it rather than counting the stale one.
+await panel.locator("button.history-item").nth(1).waitFor({ timeout: 10000 });
+ok(true, "the replaced version is kept in history");
 await alice.getByRole("button", { name: "Close history" }).click();
 await alice.locator(".tiptap h2").click();
 await alice.keyboard.press("End");
