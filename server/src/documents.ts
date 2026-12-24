@@ -5,6 +5,8 @@ import type { DB } from "./db.js";
 import { requireUser } from "./auth.js";
 import { HttpError } from "./errors.js";
 import { sanitizeDocumentHtml } from "./sanitize.js";
+import multer from "multer";
+import { fileToHtml, MAX_UPLOAD_BYTES, titleFromFilename } from "./importer.js";
 
 export type Role = "owner" | "editor" | "viewer";
 
@@ -100,6 +102,17 @@ export function documentsRouter(db: DB) {
   router.post("/", (req, res) => {
     const input = createSchema.parse(req.body ?? {});
     const id = docs.create(req.user!.id, input);
+    res.status(201).json(serialize(db, id, "owner"));
+  });
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
+
+  router.post("/import", upload.single("file"), async (req, res) => {
+    if (!req.file) throw new HttpError(400, "Choose a file to import");
+    // Browsers send multipart filenames as latin1; decode so non-ASCII titles survive.
+    const filename = Buffer.from(req.file.originalname, "latin1").toString("utf8");
+    const content = await fileToHtml(filename, req.file.buffer);
+    const id = docs.create(req.user!.id, { title: titleFromFilename(filename), content });
     res.status(201).json(serialize(db, id, "owner"));
   });
 
