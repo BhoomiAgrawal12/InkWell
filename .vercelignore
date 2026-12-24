@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+e2e
+docs
+coverage
+.env
+pitch-and-video-script.md

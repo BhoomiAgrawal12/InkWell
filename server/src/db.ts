@@ -1,5 +1,4 @@
 import pg from "pg";
-import { PGlite } from "@electric-sql/pglite";
 import { mkdirSync } from "node:fs";
 import { hashPassword } from "./passwords.js";
 
@@ -106,6 +105,8 @@ function postgres(url: string): DB {
 
 async function embedded(dataDir: string): Promise<DB> {
   if (dataDir !== "memory") mkdirSync(dataDir, { recursive: true });
+  // Loaded lazily: production (Vercel + Neon) never needs the embedded engine.
+  const { PGlite } = await import("@electric-sql/pglite");
   const lite = new PGlite(dataDir === "memory" ? undefined : dataDir);
   await lite.waitReady;
   const query: Queryable["query"] = async (sql, params) => (await lite.query(sql, params)).rows as never;

@@ -1,16 +1,15 @@
-# --- build the React client (and compile better-sqlite3 if no prebuilt binary matches)
+# Optional: run the whole app as one container anywhere Docker works.
+# Uses DATABASE_URL if you pass one, otherwise an embedded Postgres in /app/data.
 FROM node:22-slim AS build
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm install -g npm@11.6.2 && npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
-# --- runtime: Express serves the API and the built client from one process
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production PORT=3001 DATABASE_FILE=/app/data/ajaia.db
+ENV NODE_ENV=production PORT=3001 PGLITE_DIR=/app/data/pglite
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json tsconfig.json ./
