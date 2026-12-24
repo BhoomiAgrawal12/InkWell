@@ -11,9 +11,9 @@ I had roughly 4 to 6 hours, so I picked the parts that make a doc editor actuall
 | Editor | **TipTap 3** (built on ProseMirror) | Solid, well-known rich-text engine. Bold, lists, headings, undo and keyboard shortcuts work out of the box, so my time went into the product instead of fighting `contentEditable`. |
 | Frontend | **React 19 + Vite + TypeScript** | Fast to build with, and TipTap has good React support. |
 | Backend | **Express 5 + TypeScript** | Small and easy to read. Express 5 catches errors from async handlers, so there's one error handler instead of try/catch in every route. |
-| Storage | **SQLite** (`better-sqlite3`) | No setup, no paid service, real SQL with foreign keys. Sharing is naturally relational (users, docs, who has access), so SQL fits better than a JSON file. |
+| Storage | **Postgres**: Neon in production, PGlite locally | Sharing is naturally relational (users, docs, who has access), so I wanted real SQL with foreign keys. Neon is free and plugs straight into Vercel. Locally, PGlite runs the same Postgres inside Node, so `npm install && npm run dev` still needs no database setup, and the tests run against real Postgres instead of a mock. |
 | Validation | **Zod** | Each request is checked against a schema, and the error message goes straight to the user. |
-| Deploy | **One Docker image on Render (free)** | The API also serves the built frontend, so there's one URL, no CORS, and nothing for reviewers to pay for. |
+| Deploy | **Vercel (free)** | The React app is served as static files and the Express API runs as one serverless function on the same domain. That means one URL, no CORS, automatic deploys from GitHub, and nothing for reviewers to pay for. |
 
 ## How the data is stored
 
@@ -48,7 +48,7 @@ Sign-in is deliberately simple: three demo accounts, passwords hashed with scryp
 
 ## File import
 
-`.txt`, `.md` and `.docx`, up to 5 MB, each one becomes a **new document** owned by the uploader:
+`.txt`, `.md` and `.docx`, up to 4 MB (Vercel's limit for a request is 4.5 MB), each one becomes a **new document** owned by the uploader:
 
 - `.txt`: blank lines become paragraph breaks, single line breaks are kept
 - `.md`: converted with `marked`
@@ -56,12 +56,19 @@ Sign-in is deliberately simple: three demo accounts, passwords hashed with scryp
 
 All three go through the same sanitizer as normal saves. I chose "file becomes a new doc" over attachments because it's the most common real need ("I have notes in Word, I want them in here"), and it reuses the editor instead of adding file storage.
 
+## Deployment
+
+Vercel runs the backend as short-lived serverless functions, and each copy has its own throwaway disk. A local database file would vanish between requests, which is why production uses Neon, a hosted Postgres. The app picks its database at startup: if `DATABASE_URL` is set it connects with `pg`, otherwise it starts PGlite. The rest of the code doesn't know or care which one it's talking to.
+
+The API is bundled into one file with esbuild (`scripts/build-vercel.mjs`) instead of letting Vercel compile it. I needed that because `sanitize-html` is an older CommonJS package that loads the ESM-only `htmlparser2`, and Vercel's function loader refuses to do that. Downgrading would have fixed it too, but the older version has known denial-of-service bugs with deeply nested HTML. The sanitizer runs on every user upload, so I wasn't willing to make that trade.
+
+Schema setup runs when a function starts, inside a Postgres advisory lock. If several copies start at the same moment, they wait their turn instead of racing each other.
+
 ## What I chose not to build
 
 - **Real-time co-editing and live cursors.** Doing this properly needs CRDTs (like Yjs) and WebSockets, and that could easily eat the whole timebox. The version check covers the dangerous case, which is losing someone's work.
 - **Comments, version history, export.** Useful, but they matter less than the core flow working well.
 - **Sign-up and password reset.** Demo accounts are enough to show sharing.
-- **Permanent storage on the free host.** Render's free disk is wiped on redeploy. The app is ready for a persistent disk or Postgres, but I didn't want reviewers to need a paid plan.
 
 For the optional stretch goal I picked **role-based sharing (viewer vs editor)**. It's a small addition to the data model, but it makes the access rules much more realistic and gives the tests more to check.
 
@@ -70,7 +77,7 @@ For the optional stretch goal I picked **role-based sharing (viewer vs editor)**
 1. **Export to Markdown and PDF**, since that's the other half of import.
 2. **Version history**: save a snapshot every so often and let the owner restore one. The `version` column is already there.
 3. **"Who else is here" indicators**: a simple heartbeat showing who has the doc open. Much cheaper than full co-editing, and it makes conflicts less likely.
-4. **Postgres plus a persistent disk** in production, and session expiry.
+4. **Session expiry and rate limiting on sign-in.** Sessions currently last until you sign out.
 5. **Browser test in CI**: run `e2e/smoke.mjs` on every push.
 
 ## How I checked it works
