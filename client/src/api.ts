@@ -35,6 +35,18 @@ export interface Share {
   role: "viewer" | "editor";
 }
 
+export interface Version {
+  id: number;
+  version: number;
+  title: string;
+  saved_at: string;
+  saved_by_name: string | null;
+}
+
+export interface VersionDetail extends Version {
+  content: string;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -81,6 +93,11 @@ export const api = {
     form.append("file", file);
     return request<Doc>("/documents/import", { method: "POST", body: form });
   },
+
+  listVersions: (id: string) => request<{ versions: Version[] }>(`/documents/${id}/versions`),
+  getVersion: (id: string, versionId: number) => request<VersionDetail>(`/documents/${id}/versions/${versionId}`),
+  restoreVersion: (id: string, versionId: number, version: number) =>
+    request<Doc>(`/documents/${id}/versions/${versionId}/restore`, { method: "POST", body: json({ version }) }),
 
   listUsers: () => request<{ users: User[] }>("/users"),
   listShares: (id: string) => request<{ shares: Share[] }>(`/documents/${id}/shares`),

@@ -74,5 +74,19 @@ export function useAutosave(doc: Doc, onSaved: (doc: Doc) => void) {
     };
   }, [flush]);
 
-  return { status, error, queue, saveNow: flush };
+  /** Adopt a state saved some other way (e.g. a restore) as the new baseline. */
+  const adopt = useCallback((saved: Doc) => {
+    clearTimeout(timer.current);
+    pending.current = {};
+    blocked.current = false;
+    version.current = saved.version;
+    setError(null);
+    setStatus("saved");
+    onSavedRef.current(saved);
+  }, []);
+
+  const hasUnsaved = useCallback(() => inFlight.current || Object.keys(pending.current).length > 0, []);
+  const currentVersion = useCallback(() => version.current, []);
+
+  return { status, error, queue, saveNow: flush, adopt, hasUnsaved, currentVersion };
 }

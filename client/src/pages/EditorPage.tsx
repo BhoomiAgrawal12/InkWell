@@ -7,6 +7,7 @@ import { api, type Doc } from "../api";
 import { Toolbar } from "../components/Toolbar";
 import { ShareDialog } from "../components/ShareDialog";
 import { ExportMenu } from "../components/ExportMenu";
+import { HistoryPanel } from "../components/HistoryPanel";
 import { useAutosave, type SaveStatus } from "../useAutosave";
 import { timeAgo } from "../time";
 
@@ -50,8 +51,9 @@ function DocumentEditor({ initial }: { initial: Doc }) {
   const [title, setTitle] = useState(initial.title);
   const titleRef = useRef<HTMLInputElement>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const readOnly = doc.role === "viewer";
-  const { status, error, queue, saveNow } = useAutosave(initial, setDoc);
+  const { status, error, queue, saveNow, adopt, hasUnsaved, currentVersion } = useAutosave(initial, setDoc);
 
   const editor = useEditor({
     extensions: [
@@ -79,6 +81,15 @@ function DocumentEditor({ initial }: { initial: Doc }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [saveNow]);
+
+  async function restoreVersion(versionId: number) {
+    await saveNow();
+    if (hasUnsaved()) throw new Error("Your latest changes are still saving. Try again in a moment.");
+    const restored = await api.restoreVersion(doc.id, versionId, currentVersion());
+    editor?.commands.setContent(restored.content, { emitUpdate: false });
+    setTitle(restored.title);
+    adopt(restored);
+  }
 
   function onTitleChange(value: string) {
     setTitle(value);
@@ -125,6 +136,9 @@ function DocumentEditor({ initial }: { initial: Doc }) {
           </div>
         </div>
         <div className="doc-actions">
+          <button className="btn" aria-pressed={historyOpen} onClick={() => setHistoryOpen((o) => !o)}>
+            History
+          </button>
           {editor && <ExportMenu editor={editor} title={title.trim() || "Untitled document"} />}
           {doc.role === "owner" && (
             <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
@@ -135,6 +149,15 @@ function DocumentEditor({ initial }: { initial: Doc }) {
       </div>
 
       {shareOpen && <ShareDialog doc={{ ...doc, title }} onClose={() => setShareOpen(false)} />}
+      {historyOpen && (
+        <HistoryPanel
+          docId={doc.id}
+          currentSavedAt={doc.updated_at}
+          canRestore={!readOnly && status !== "conflict"}
+          onRestore={restoreVersion}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       {status === "error" && (
         <div className="alert alert-error banner">
