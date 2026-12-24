@@ -82,6 +82,6 @@ For the optional stretch goal I picked **role-based sharing (viewer vs editor)**
 
 ## How I checked it works
 
-- **10 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, and import.
+- **11 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, and import.
 - **A browser test** (`npm run test:e2e`) that clicks through everything in real Chrome as three users. That includes a real `.docx` import and two people editing the same doc at once. I ran it against both the local build and the Docker image that gets deployed.
 - **TypeScript strict mode** on the server and the client.
