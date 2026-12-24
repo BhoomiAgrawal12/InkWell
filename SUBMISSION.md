@@ -7,7 +7,7 @@
 - **Live app:** https://ajaia-docs-pink-six.vercel.app
 - **Code:** https://github.com/BhoomiAgrawal12/InkWell
 - **Walkthrough video:** _add video URL_ (also in `VIDEO_URL.txt`)
-- **Google Drive folder:** https://drive.google.com/drive/folders/1IJJOFIoS2EMZC8ADVzrlmJeZZ88HXrMA
+- **Google Drive folder:** _add Drive folder link_
 
 ## How to test it
 
