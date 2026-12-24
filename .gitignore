@@ -8,3 +8,5 @@ data/
 .env
 coverage/
 pitch-and-video-script.md
+.vercel
+.env*
