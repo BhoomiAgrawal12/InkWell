@@ -56,6 +56,21 @@ CREATE TABLE IF NOT EXISTS document_shares (
 
 CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents(owner_id);
 CREATE INDEX IF NOT EXISTS idx_shares_user ON document_shares(user_id);
+
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS document_versions (
+  id          SERIAL PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  version     INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  saved_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  saved_at    TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_versions_doc ON document_versions(document_id, created_at DESC);
 `;
 
 /** Arbitrary constant so concurrent cold starts don't race on schema setup. */
@@ -141,7 +156,7 @@ const WELCOME_HTML = `<h1>Welcome to Ajaia Docs</h1>
 export async function resetDemoData(db: DB) {
   await db.transaction(async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
-    await tx.query("TRUNCATE document_shares, documents, sessions, users RESTART IDENTITY CASCADE");
+    await tx.query("TRUNCATE document_versions, document_shares, documents, sessions, users RESTART IDENTITY CASCADE");
     await seed(tx);
   });
 }
