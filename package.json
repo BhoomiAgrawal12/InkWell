@@ -17,12 +17,19 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "better-sqlite3": "^13.2.0",
     "cookie-parser": "^1.4.7",
     "express": "^5.3.0",
     "mammoth": "^1.13.1",
     "marked": "^18.4.4",
     "multer": "^2.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
     "sanitize-html": "^2.19.0",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
@@ -33,11 +40,15 @@
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
     "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/sanitize-html": "^2.16.2",
     "@types/supertest": "^7.2.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "concurrently": "^10.1.0",
     "supertest": "^7.3.2",
     "typescript": "5.9",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }
