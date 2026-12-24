@@ -6,6 +6,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { api, type Doc } from "../api";
 import { Toolbar } from "../components/Toolbar";
 import { ShareDialog } from "../components/ShareDialog";
+import { ExportMenu } from "../components/ExportMenu";
 import { useAutosave, type SaveStatus } from "../useAutosave";
 import { timeAgo } from "../time";
 
@@ -123,11 +124,14 @@ function DocumentEditor({ initial }: { initial: Doc }) {
             )}
           </div>
         </div>
-        {doc.role === "owner" && (
-          <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
-            Share
-          </button>
-        )}
+        <div className="doc-actions">
+          {editor && <ExportMenu editor={editor} title={title.trim() || "Untitled document"} />}
+          {doc.role === "owner" && (
+            <button className="btn btn-primary" onClick={() => setShareOpen(true)}>
+              Share
+            </button>
+          )}
+        </div>
       </div>
 
       {shareOpen && <ShareDialog doc={{ ...doc, title }} onClose={() => setShareOpen(false)} />}
