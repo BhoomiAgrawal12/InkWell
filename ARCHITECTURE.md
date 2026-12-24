@@ -1,0 +1,80 @@
+# Architecture note
+
+## The short version
+
+I had roughly 4 to 6 hours, so I picked the parts that make a doc editor actually useful and tried to do them properly: writing, saving, sharing, and importing. I skipped anything that would have taken most of the time but only looked good in a demo, like live cursors.
+
+## Stack, and why
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Editor | **TipTap 3** (built on ProseMirror) | Solid, well-known rich-text engine. Bold, lists, headings, undo and keyboard shortcuts work out of the box, so my time went into the product instead of fighting `contentEditable`. |
+| Frontend | **React 19 + Vite + TypeScript** | Fast to build with, and TipTap has good React support. |
+| Backend | **Express 5 + TypeScript** | Small and easy to read. Express 5 catches errors from async handlers, so there's one error handler instead of try/catch in every route. |
+| Storage | **SQLite** (`better-sqlite3`) | No setup, no paid service, real SQL with foreign keys. Sharing is naturally relational (users, docs, who has access), so SQL fits better than a JSON file. |
+| Validation | **Zod** | Each request is checked against a schema, and the error message goes straight to the user. |
+| Deploy | **One Docker image on Render (free)** | The API also serves the built frontend, so there's one URL, no CORS, and nothing for reviewers to pay for. |
+
+## How the data is stored
+
+```
+users            id, email, name, password_hash
+sessions         token -> user_id
+documents        id, owner_id, title, content (HTML), version, timestamps
+document_shares  (document_id, user_id) -> role: 'viewer' | 'editor'
+```
+
+- **Content is stored as HTML.** It's what TipTap produces and loads, it's what the `.docx` and `.md` converters output, and it's easy to export later. The risk with HTML is that someone could slip a `<script>` into a shared doc. So every save and import passes through a **server-side allowlist** (`server/src/sanitize.ts`) that keeps only the tags the editor can make, and throws away scripts, styles and event handlers. There's a test for this.
+- **Each document has a `version` number.** Every save sends the version it started from. If it doesn't match what's in the database, the server returns `409` and the UI says "someone saved a newer version, reload". This is the simplest thing that stops two people from silently overwriting each other, without building real-time sync.
+
+## Who can do what
+
+All of it lives in one function, `documentService().require()` in `server/src/documents.ts`, so there's one place to look.
+
+| Action | Owner | Editor | Viewer | No access |
+| --- | --- | --- | --- | --- |
+| Open and read | yes | yes | yes | 404 |
+| Edit and rename | yes | yes | 403 | 404 |
+| Share, change access, remove people | yes | 403 | 403 | 404 |
+| Delete | yes | 403 | 403 | 404 |
+
+People without access get **404, not 403**, so they can't tell whether a document exists by guessing IDs. The frontend hides buttons you can't use, but the server is what actually enforces the rules.
+
+Sign-in is deliberately simple: three demo accounts, passwords hashed with scrypt, and a random session token in an httpOnly cookie. Real sign-up, password reset or SSO would be straightforward to add, but they don't help anyone judge the editor, so I left them out.
+
+## Saving
+
+`client/src/useAutosave.ts` waits about 800 ms after you stop typing, then sends only what changed (title, content, or both). It only ever has one save in flight. If you keep typing while a save is running, those changes are merged and sent right after. Ctrl/Cmd+S saves immediately. The browser warns you if you try to close the tab with unsaved changes. A failed save shows a **Retry** button and keeps your changes, so nothing is lost.
+
+## File import
+
+`.txt`, `.md` and `.docx`, up to 5 MB, each one becomes a **new document** owned by the uploader:
+
+- `.txt`: blank lines become paragraph breaks, single line breaks are kept
+- `.md`: converted with `marked`
+- `.docx`: converted with `mammoth`, which keeps headings, bold, italics and lists
+
+All three go through the same sanitizer as normal saves. I chose "file becomes a new doc" over attachments because it's the most common real need ("I have notes in Word, I want them in here"), and it reuses the editor instead of adding file storage.
+
+## What I chose not to build
+
+- **Real-time co-editing and live cursors.** Doing this properly needs CRDTs (like Yjs) and WebSockets, and that could easily eat the whole timebox. The version check covers the dangerous case, which is losing someone's work.
+- **Comments, version history, export.** Useful, but they matter less than the core flow working well.
+- **Sign-up and password reset.** Demo accounts are enough to show sharing.
+- **Permanent storage on the free host.** Render's free disk is wiped on redeploy. The app is ready for a persistent disk or Postgres, but I didn't want reviewers to need a paid plan.
+
+For the optional stretch goal I picked **role-based sharing (viewer vs editor)**. It's a small addition to the data model, but it makes the access rules much more realistic and gives the tests more to check.
+
+## What I'd build next with 2 to 4 more hours
+
+1. **Export to Markdown and PDF**, since that's the other half of import.
+2. **Version history**: save a snapshot every so often and let the owner restore one. The `version` column is already there.
+3. **"Who else is here" indicators**: a simple heartbeat showing who has the doc open. Much cheaper than full co-editing, and it makes conflicts less likely.
+4. **Postgres plus a persistent disk** in production, and session expiry.
+5. **Browser test in CI**: run `e2e/smoke.mjs` on every push.
+
+## How I checked it works
+
+- **10 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, and import.
+- **A browser test** (`npm run test:e2e`) that clicks through everything in real Chrome as three users. That includes a real `.docx` import and two people editing the same doc at once. I ran it against both the local build and the Docker image that gets deployed.
+- **TypeScript strict mode** on the server and the client.
