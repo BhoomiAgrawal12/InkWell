@@ -128,3 +128,18 @@ describe("file import", () => {
     expect(res.body.error).toMatch(/\.txt, \.md, \.docx/);
   });
 });
+
+describe("demo reset", () => {
+  it("wipes user data and restores the seeded accounts and welcome doc", async () => {
+    const { resetDemoData, WELCOME_DOC_ID } = await import("../src/db.js");
+    const alice = await ctx.loginAs("alice@ajaia.dev");
+    await alice.post("/api/documents").send({ title: "Scratch" });
+    await resetDemoData(ctx.db);
+
+    // Old sessions are gone, so sign in again.
+    expect((await alice.get("/api/documents")).status).toBe(401);
+    const fresh = await ctx.loginAs("alice@ajaia.dev");
+    const { body } = await fresh.get("/api/documents");
+    expect(body.owned.map((d: { id: string }) => d.id)).toEqual([WELCOME_DOC_ID]);
+  });
+});

@@ -15,7 +15,8 @@
     "start": "NODE_ENV=production tsx server/src/index.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:e2e": "node e2e/smoke.mjs"
+    "test:e2e": "node e2e/smoke.mjs",
+    "db:reset": "tsx scripts/reset-demo.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

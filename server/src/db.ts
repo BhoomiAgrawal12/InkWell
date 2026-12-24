@@ -137,6 +137,15 @@ const WELCOME_HTML = `<h1>Welcome to Ajaia Docs</h1>
 <li><p>Refresh the page and everything is still here</p></li>
 </ol>`;
 
+/** Wipes everything and restores the demo accounts and welcome doc. */
+export async function resetDemoData(db: DB) {
+  await db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
+    await tx.query("TRUNCATE document_shares, documents, sessions, users RESTART IDENTITY CASCADE");
+    await seed(tx);
+  });
+}
+
 /** Only seeds an empty database. Runs inside the migration lock. */
 async function seed(tx: Queryable) {
   const [{ count }] = await tx.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM users");
