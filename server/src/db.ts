@@ -80,7 +80,10 @@ export async function openDatabase(opts: { url?: string; dataDir?: string } = {}
 
 function postgres(url: string): DB {
   // Serverless functions run many small instances, so keep each pool tiny.
-  const pool = new pg.Pool({ connectionString: url, max: 3 });
+  // Neon hands out `sslmode=require`; pg already treats that as full certificate
+  // verification, so say so explicitly and skip its deprecation warning.
+  const connectionString = url.replace(/sslmode=(require|prefer|verify-ca)\b/, "sslmode=verify-full");
+  const pool = new pg.Pool({ connectionString, max: 3 });
   const query: Queryable["query"] = async (sql, params) => (await pool.query(sql, params)).rows;
   return {
     query,

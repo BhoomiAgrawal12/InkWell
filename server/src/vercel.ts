@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Express } from "express";
-import { openDatabase } from "../server/src/db.js";
-import { createApp } from "../server/src/app.js";
+import { openDatabase } from "./db.js";
+import { createApp } from "./app.js";
 
 /**
- * Vercel entry point. Every /api/* request is rewritten here (see vercel.json).
+ * Vercel entry point. Bundled by scripts/build-vercel.mjs; every /api/* request is routed here.
  * The app and its database pool are created once per warm instance and reused.
  */
 let appPromise: Promise<Express> | undefined;
