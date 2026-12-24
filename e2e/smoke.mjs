@@ -67,6 +67,45 @@ const html = await alice.locator(".tiptap").innerHTML();
 ok((await alice.getByLabel("Document title").inputValue()) === "Q1 Launch Plan", "rename persisted after refresh");
 for (const tag of ["<h2>", "<strong>", "<em>", "<u>", "<ul>", "<ol>"]) ok(html.includes(tag), `${tag} survives refresh`);
 
+// --- Export: Markdown download and the print (PDF) layout
+await alice.getByRole("button", { name: "Export ▾" }).click();
+const [download] = await Promise.all([alice.waitForEvent("download"), alice.getByRole("menuitem", { name: /Markdown/ }).click()]);
+ok(download.suggestedFilename() === "Q1 Launch Plan.md", "markdown export uses the doc title as filename");
+const md = await (await import("node:fs/promises")).readFile(await download.path(), "utf8");
+for (const piece of ["# Q1 Launch Plan", "## Goals", "**Bold**", "_italic_", "<u>underlined</u>", "- Ship editor", "1. First"]) {
+  ok(md.includes(piece), `markdown export contains ${piece}`);
+}
+await alice.emulateMedia({ media: "print" });
+ok(!(await alice.locator(".toolbar").isVisible()) && !(await alice.locator(".topbar").isVisible()), "print layout hides the app chrome");
+await alice.screenshot({ path: `${SHOTS}/09-print-pdf-layout.png`, fullPage: false });
+await alice.emulateMedia({ media: "screen" });
+
+// --- Version history: a second editing session, then restore the earlier state
+await alice.locator(".tiptap").click();
+await alice.keyboard.press("Control+End");
+await alice.keyboard.press("Enter");
+await alice.keyboard.press("Enter");
+await alice.keyboard.type("Draft note to undo");
+await saved(alice);
+await alice.getByRole("button", { name: "History" }).click();
+const panel = alice.getByRole("complementary", { name: "Version history" });
+await panel.locator("button.history-item").first().click();
+await panel.getByRole("button", { name: "Restore this version" }).waitFor();
+const earlier = await panel.locator(".history-preview").innerText();
+ok(!earlier.includes("Draft note to undo"), "history preview shows the earlier version");
+await alice.screenshot({ path: `${SHOTS}/10-version-history.png` });
+alice.once("dialog", (d) => d.accept());
+await panel.getByRole("button", { name: "Restore this version" }).click();
+await panel.getByRole("button", { name: "← All versions" }).waitFor({ state: "detached" });
+ok(!(await alice.locator(".tiptap").innerText()).includes("Draft note to undo"), "restore puts the earlier version back in the editor");
+ok((await panel.locator("button.history-item").count()) >= 2, "the replaced version is kept in history");
+await alice.getByRole("button", { name: "Close history" }).click();
+await alice.locator(".tiptap h2").click();
+await alice.keyboard.press("End");
+await alice.keyboard.type(" and milestones");
+await saved(alice);
+ok(true, "editing and saving still work after a restore (no false conflict)");
+
 // --- Share with Bob as viewer
 await alice.getByRole("button", { name: "Share" }).click();
 await alice.getByPlaceholder("Add people by email").fill("nobody@ajaia.dev");
