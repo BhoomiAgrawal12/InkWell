@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import multer from "multer";
 import { z } from "zod";
-import type { DB } from "./db.js";
+import type { DB, Queryable } from "./db.js";
 import { requireUser } from "./auth.js";
 import { HttpError } from "./errors.js";
 import { sanitizeDocumentHtml } from "./sanitize.js";
@@ -33,6 +33,52 @@ interface DocRow {
 }
 
 const CONFLICT_MESSAGE = "This document was changed by someone else. Reload to get the latest version.";
+
+/** Autosave runs every second or so; keep at most one history entry per this many seconds. */
+export const DEFAULT_SNAPSHOT_INTERVAL_SECONDS = 5 * 60;
+
+interface LockedDoc extends DocRow {
+  updated_at: Date;
+  updated_by: number | null;
+}
+
+/** Locks the row for the rest of the transaction and checks the caller's base version. */
+async function lockForWrite(tx: Queryable, docId: string, baseVersion: number) {
+  const [doc] = await tx.query<LockedDoc>(
+    "SELECT id, owner_id, title, content, version, updated_at, updated_by FROM documents WHERE id = $1 FOR UPDATE",
+    [docId],
+  );
+  if (!doc) throw new HttpError(404, "Document not found");
+  if (doc.version !== baseVersion) throw new HttpError(409, CONFLICT_MESSAGE);
+  return doc;
+}
+
+/**
+ * Saves the document's current state into its history. Unless forced, skips it
+ * when there's already a snapshot from the last `intervalSeconds`, so autosave
+ * doesn't flood the history with one entry per keystroke pause.
+ */
+async function snapshot(tx: Queryable, doc: LockedDoc, intervalSeconds: number | "force") {
+  if (!doc.content && doc.version === 1) return; // a brand-new empty doc isn't worth keeping
+  await tx.query(
+    `INSERT INTO document_versions (document_id, version, title, content, saved_by, saved_at)
+     SELECT $1, $2, $3, $4, $5, $6
+     WHERE $7::boolean OR NOT EXISTS (
+       SELECT 1 FROM document_versions
+       WHERE document_id = $1 AND created_at > now() - make_interval(secs => $8)
+     )`,
+    [
+      doc.id,
+      doc.version,
+      doc.title,
+      doc.content,
+      doc.updated_by,
+      doc.updated_at,
+      intervalSeconds === "force",
+      intervalSeconds === "force" ? 0 : intervalSeconds,
+    ],
+  );
+}
 
 export function documentService(db: DB) {
   /** Returns the caller's role on a document, or null if they can't see it. */
@@ -74,7 +120,8 @@ export function documentService(db: DB) {
   return { accessFor, require, create };
 }
 
-export function documentsRouter(db: DB) {
+export function documentsRouter(db: DB, opts: { snapshotIntervalSeconds?: number } = {}) {
+  const snapshotInterval = opts.snapshotIntervalSeconds ?? DEFAULT_SNAPSHOT_INTERVAL_SECONDS;
   const router = Router();
   const docs = documentService(db);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } });
@@ -123,25 +170,73 @@ export function documentsRouter(db: DB) {
 
   router.patch("/:id", async (req, res) => {
     const input = updateSchema.parse(req.body);
-    const { doc, role } = await docs.require(req.params.id, req.user!.id, ["owner", "editor"]);
+    const { role } = await docs.require(req.params.id, req.user!.id, ["owner", "editor"]);
 
-    // Optimistic concurrency: a save must be based on the latest version. The
-    // check lives in the UPDATE itself so two simultaneous saves can't both win.
-    if (input.version !== doc.version) throw new HttpError(409, CONFLICT_MESSAGE);
-    const updated = await db.query(
-      `UPDATE documents
-       SET title = $1, content = $2, version = version + 1, updated_at = now()
-       WHERE id = $3 AND version = $4
-       RETURNING id`,
-      [
-        input.title ?? doc.title,
-        input.content !== undefined ? sanitizeDocumentHtml(input.content) : doc.content,
-        doc.id,
-        input.version,
-      ],
+    // Optimistic concurrency: a save must be based on the latest version. The row
+    // is locked for the check, snapshot and update so two saves can't interleave.
+    await db.transaction(async (tx) => {
+      const doc = await lockForWrite(tx, req.params.id, input.version);
+      await snapshot(tx, doc, snapshotInterval);
+      await tx.query(
+        `UPDATE documents
+         SET title = $1, content = $2, version = version + 1, updated_at = now(), updated_by = $3
+         WHERE id = $4`,
+        [
+          input.title ?? doc.title,
+          input.content !== undefined ? sanitizeDocumentHtml(input.content) : doc.content,
+          req.user!.id,
+          doc.id,
+        ],
+      );
+    });
+    res.json(await serialize(db, req.params.id, role));
+  });
+
+  router.get("/:id/versions", async (req, res) => {
+    await docs.require(req.params.id, req.user!.id, ["owner", "editor", "viewer"]);
+    const versions = await db.query(
+      `SELECT v.id, v.version, v.title, v.saved_at, u.name AS saved_by_name
+       FROM document_versions v LEFT JOIN users u ON u.id = v.saved_by
+       WHERE v.document_id = $1 ORDER BY v.created_at DESC, v.id DESC LIMIT 50`,
+      [req.params.id],
     );
-    if (updated.length === 0) throw new HttpError(409, CONFLICT_MESSAGE);
-    res.json(await serialize(db, doc.id, role));
+    res.json({ versions });
+  });
+
+  router.get("/:id/versions/:versionId", async (req, res) => {
+    await docs.require(req.params.id, req.user!.id, ["owner", "editor", "viewer"]);
+    const version = await db.one(
+      `SELECT v.id, v.version, v.title, v.content, v.saved_at, u.name AS saved_by_name
+       FROM document_versions v LEFT JOIN users u ON u.id = v.saved_by
+       WHERE v.id = $1 AND v.document_id = $2`,
+      [versionIdParam(req.params.versionId), req.params.id],
+    );
+    if (!version) throw new HttpError(404, "Version not found");
+    res.json(version);
+  });
+
+  router.post("/:id/versions/:versionId/restore", async (req, res) => {
+    const { version: baseVersion } = restoreSchema.parse(req.body);
+    const { role } = await docs.require(req.params.id, req.user!.id, ["owner", "editor"]);
+    const versionId = versionIdParam(req.params.versionId);
+
+    await db.transaction(async (tx) => {
+      const doc = await lockForWrite(tx, req.params.id, baseVersion);
+      const [old] = await tx.query<{ title: string; content: string }>(
+        "SELECT title, content FROM document_versions WHERE id = $1 AND document_id = $2",
+        [versionId, doc.id],
+      );
+      if (!old) throw new HttpError(404, "Version not found");
+      // Keep what's being replaced, so a restore can itself be undone.
+      await snapshot(tx, doc, "force");
+      await tx.query(
+        `UPDATE documents
+         SET title = $1, content = $2, version = version + 1, updated_at = now(), updated_by = $3
+         WHERE id = $4`,
+        [old.title, old.content, req.user!.id, doc.id],
+      );
+    });
+    res.json(await serialize(db, req.params.id, role));
   });
 
   router.delete("/:id", async (req, res) => {
@@ -179,6 +274,14 @@ export function documentsRouter(db: DB) {
   });
 
   return router;
+}
+
+const restoreSchema = z.object({ version: z.number().int().positive() });
+
+function versionIdParam(value: string) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(404, "Version not found");
+  return id;
 }
 
 function listShares(db: DB, docId: string) {

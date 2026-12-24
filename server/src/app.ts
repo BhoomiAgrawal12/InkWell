@@ -10,7 +10,7 @@ import { documentsRouter } from "./documents.js";
 import { HttpError } from "./errors.js";
 import { MAX_UPLOAD_BYTES } from "./importer.js";
 
-export function createApp(db: DB, opts: { staticDir?: string } = {}) {
+export function createApp(db: DB, opts: { staticDir?: string; snapshotIntervalSeconds?: number } = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "2mb" }));
@@ -19,7 +19,7 @@ export function createApp(db: DB, opts: { staticDir?: string } = {}) {
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.use("/api/auth", authRouter(db));
-  app.use("/api/documents", documentsRouter(db));
+  app.use("/api/documents", documentsRouter(db, { snapshotIntervalSeconds: opts.snapshotIntervalSeconds }));
   app.get("/api/users", requireUser, async (req, res) => {
     const users = await db.query("SELECT id, name, email FROM users WHERE id <> $1 ORDER BY name", [req.user!.id]);
     res.json({ users });
