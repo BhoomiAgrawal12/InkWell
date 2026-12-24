@@ -23,6 +23,7 @@ A good path through the app:
 3. Click **Share**, add `carol@ajaia.dev` and pick **Can view**.
 4. Sign out and sign in as **Carol**. The doc shows up under **Shared with me** with a "View only" badge. Open it: you can read it, but you can't change it.
 5. Click **Import file** and upload a `.txt`, `.md` or `.docx` file. It turns into a new doc you can edit.
+6. In any doc, click **History** to see and restore earlier versions, or **Export** to download it as Markdown or save it as a PDF.
 
 ## What it does
 
@@ -30,6 +31,8 @@ A good path through the app:
 - **Rich text:** bold, italic, underline, strikethrough, headings (H1 to H3), bulleted and numbered lists, quotes, undo and redo. The usual keyboard shortcuts work, and Ctrl/Cmd+S saves right away.
 - **File import:** upload a **.txt, .md or .docx** file (up to 4 MB) and it becomes a new document. Headings, bold, lists and so on carry over. Other file types get a clear "not supported" message. These limits are also shown in the app, next to the Import button.
 - **Sharing:** the owner can share by email as **Can edit** or **Can view**, change someone's access, or remove it. The dashboard splits docs into **My documents** and **Shared with me**, with badges showing your access.
+- **Export:** download any doc as **Markdown**, or save it as a **PDF** through the browser's print dialog (pick "Save as PDF"). Only the page is printed, without the app around it.
+- **Version history:** snapshots are kept as people edit (at most one every 5 minutes, so autosave doesn't flood the list). Click **History** to preview any earlier version and restore it. Restoring keeps the current version in history, so you can undo it. Viewers can look but not restore.
 - **Safe saving:** if two people edit the same doc and one saves first, the other gets a "someone saved a newer version" message instead of quietly overwriting their work.
 
 ## Running it locally
@@ -69,7 +72,7 @@ npm test           # API tests (Vitest + Supertest), about 2 seconds
 npm run typecheck  # TypeScript check across server and client
 ```
 
-The API tests run against a real (in-memory) Postgres. They cover the parts I'd least want to break: sign-in, the full sharing flow (owner, editor, viewer and someone with no access), stale-save conflicts, HTML cleaning, input checks, file import and the demo reset.
+The 15 API tests run against a real (in-memory) Postgres. They cover the parts I'd least want to break: sign-in, the full sharing flow (owner, editor, viewer and someone with no access), stale-save conflicts, HTML cleaning, input checks, file import, version history and the demo reset.
 
 There's also a browser test that clicks through the whole product in Chrome and saves the screenshots in `docs/screenshots`:
 
@@ -129,7 +132,8 @@ server/src/
 server/test/      API tests
 client/src/
   pages/          login, documents list, editor
-  components/     toolbar, share dialog, layout
+  components/     toolbar, share dialog, history panel, export menu, layout
+  exporters.ts    HTML to Markdown, file download, print to PDF
   useAutosave.ts  autosave and conflict handling
 scripts/          Vercel packaging and the demo reset
 e2e/              browser smoke test and sample files

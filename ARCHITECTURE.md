@@ -67,21 +67,26 @@ Schema setup runs when a function starts, inside a Postgres advisory lock. If se
 ## What I chose not to build
 
 - **Real-time co-editing and live cursors.** Doing this properly needs CRDTs (like Yjs) and WebSockets, and that could easily eat the whole timebox. The version check covers the dangerous case, which is losing someone's work.
-- **Comments, version history, export.** Useful, but they matter less than the core flow working well.
+- **Comments and suggestion mode.** Useful, but they matter less than the core flow working well.
 - **Sign-up and password reset.** Demo accounts are enough to show sharing.
 
-For the optional stretch goal I picked **role-based sharing (viewer vs editor)**. It's a small addition to the data model, but it makes the access rules much more realistic and gives the tests more to check.
+## Stretch features
+
+Once the core was solid and deployed, I added three small things that fit with what was already there:
+
+- **Role-based sharing (viewer vs editor).** A small change to the data model, but it makes the access rules much more realistic and gives the tests more to check.
+- **Export to Markdown and PDF.** This is the other half of import. Markdown is converted in the browser with `turndown`, plus two small rules: one keeps lists tight instead of putting blank lines between bullets, and one keeps underline as `<u>`, since Markdown has no underline. PDF uses the browser's own print dialog with print styles that hide everything except the page. I chose that over generating PDFs on the server because the browser's output looks better and adds no dependency.
+- **Version history.** Autosave fires about every second, so snapshotting every save would bury the history in noise. Instead, a save keeps the *previous* state only if there's no snapshot from the last 5 minutes, similar to how Google Docs groups changes. Restoring always saves the current state first, so a restore can be undone. The version check, snapshot and update all run in one transaction with the row locked, so two saves can't interleave. Viewers can browse history, but only owners and editors can restore.
 
 ## What I'd build next with 2 to 4 more hours
 
-1. **Export to Markdown and PDF**, since that's the other half of import.
-2. **Version history**: save a snapshot every so often and let the owner restore one. The `version` column is already there.
-3. **"Who else is here" indicators**: a simple heartbeat showing who has the doc open. Much cheaper than full co-editing, and it makes conflicts less likely.
-4. **Session expiry and rate limiting on sign-in.** Sessions currently last until you sign out.
-5. **Browser test in CI**: run `e2e/smoke.mjs` on every push.
+1. **"Who else is here" indicators**: a simple heartbeat showing who has the doc open. Much cheaper than full co-editing, and it makes conflicts less likely.
+2. **Diffs in version history**, highlighting what changed instead of showing the whole earlier version.
+3. **Session expiry and rate limiting on sign-in.** Sessions currently last until you sign out.
+4. **Browser test in CI**: run `e2e/smoke.mjs` on every push.
 
 ## How I checked it works
 
-- **11 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, import and the demo reset. They run against a real Postgres (PGlite), not a mock.
-- **A browser test** (`npm run test:e2e`) that clicks through everything in real Chrome as three users. That includes a real `.docx` import and two people editing the same doc at once. I ran it against both the local build and the live Vercel site.
+- **15 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, import, version history (snapshots, throttling, restore, permissions) and the demo reset. They run against a real Postgres (PGlite), not a mock.
+- **A browser test** (`npm run test:e2e`) that clicks through everything in real Chrome as three users. That includes a real `.docx` import, downloading and checking the Markdown export, restoring an old version, and two people editing the same doc at once. I ran it against both the local build and the live Vercel site.
 - **TypeScript strict mode** on the server and the client.

@@ -39,7 +39,7 @@ It's hosted on Vercel with a Neon Postgres database, so everything you create st
 | `vercel.json`, `scripts/` | How the app is deployed to Vercel, plus the demo reset script |
 | `Dockerfile` | Optional: run the whole app as one container |
 
-## What works
+## Features
 
 - Creating, renaming, editing and reopening documents, with autosave and a visible save status
 - Bold, italic, underline, strikethrough, headings, bulleted and numbered lists, quotes, undo and redo
@@ -48,18 +48,20 @@ It's hosted on Vercel with a Neon Postgres database, so everything you create st
 - Separate **My documents** and **Shared with me** lists, with badges showing your access
 - A message when someone else saved first, instead of losing their work
 - Data stored in Postgres (Neon), so it survives refreshes and redeploys, with formatting kept as cleaned HTML
-- 11 API tests, a full browser test, and TypeScript strict mode
+- **Stretch:** export any doc to **Markdown** (download) or **PDF** (through the browser's print dialog)
+- **Stretch:** **version history**. Snapshots are kept as people edit. You can preview any earlier version and restore it, and the restore itself can be undone.
+- **Stretch:** role-based sharing (viewer vs editor), mentioned above
+- 15 API tests, a full browser test, and TypeScript strict mode
 
-## What's not there (on purpose)
+## What's not there on purpose
 
 - **Live co-editing and cursors.** Too big for the timebox. Instead, a version check stops overwrites.
 - **Sign-up and password reset.** Demo accounts are enough to show sharing.
-- **Comments, version history, export.** Listed under next steps.
+- **Comments and suggestion mode.** Useful, but bigger than the time I had left.
 
 ## What I'd do with another 2 to 4 hours
 
-1. Export to Markdown and PDF
-2. Version history with restore
-3. Show who else has a document open
-4. Session expiry and rate limiting on sign-in
-5. Run the browser test in CI on every push
+1. Show who else has a document open
+2. A side-by-side diff in version history (right now it shows the whole earlier version)
+3. Session expiry and rate limiting on sign-in
+4. Run the browser test in CI on every push
