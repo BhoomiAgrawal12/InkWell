@@ -1,10 +1,19 @@
-import Database from "better-sqlite3";
+import pg from "pg";
+import { PGlite } from "@electric-sql/pglite";
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
 import { hashPassword } from "./passwords.js";
 
-export type DB = Database.Database;
+/** The small slice of a Postgres client the app needs. */
+export interface Queryable {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+}
+
+export interface DB extends Queryable {
+  /** First row or undefined. */
+  one<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | undefined>;
+  transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
 
 export const DEMO_PASSWORD = "demo1234";
 
@@ -16,7 +25,7 @@ export const DEMO_USERS = [
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  id            SERIAL PRIMARY KEY,
   email         TEXT NOT NULL UNIQUE,
   name          TEXT NOT NULL,
   password_hash TEXT NOT NULL
@@ -25,7 +34,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
   token      TEXT PRIMARY KEY,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS documents (
@@ -34,15 +43,15 @@ CREATE TABLE IF NOT EXISTS documents (
   title      TEXT NOT NULL,
   content    TEXT NOT NULL DEFAULT '',
   version    INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS document_shares (
   document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   role        TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
-  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (document_id, user_id)
 );
 
@@ -50,15 +59,66 @@ CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents(owner_id);
 CREATE INDEX IF NOT EXISTS idx_shares_user ON document_shares(user_id);
 `;
 
-export function openDatabase(file: string): DB {
-  if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
-  const db = new Database(file);
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-  db.exec(SCHEMA);
-  seed(db);
+/** Arbitrary constant so concurrent cold starts don't race on schema setup. */
+const MIGRATION_LOCK = 724_001;
+
+/**
+ * Connects to Postgres. With a connection string (Neon on Vercel) it uses `pg`;
+ * without one it runs an embedded Postgres (PGlite) so local dev needs no setup.
+ * `dataDir: "memory"` gives a throwaway database for tests.
+ */
+export async function openDatabase(opts: { url?: string; dataDir?: string } = {}): Promise<DB> {
+  const db = opts.url ? postgres(opts.url) : await embedded(opts.dataDir ?? "data/pglite");
+  await db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
+    for (const statement of SCHEMA.split(";").map((s) => s.trim()).filter(Boolean)) {
+      await tx.query(statement);
+    }
+    await seed(tx);
+  });
   return db;
 }
+
+function postgres(url: string): DB {
+  // Serverless functions run many small instances, so keep each pool tiny.
+  const pool = new pg.Pool({ connectionString: url, max: 3 });
+  const query: Queryable["query"] = async (sql, params) => (await pool.query(sql, params)).rows;
+  return {
+    query,
+    one: async (sql, params) => (await query(sql, params))[0] as never,
+    async transaction(fn) {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const result = await fn({ query: async (sql, params) => (await client.query(sql, params)).rows });
+        await client.query("COMMIT");
+        return result;
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    close: () => pool.end(),
+  };
+}
+
+async function embedded(dataDir: string): Promise<DB> {
+  if (dataDir !== "memory") mkdirSync(dataDir, { recursive: true });
+  const lite = new PGlite(dataDir === "memory" ? undefined : dataDir);
+  await lite.waitReady;
+  const query: Queryable["query"] = async (sql, params) => (await lite.query(sql, params)).rows as never;
+  return {
+    query,
+    one: async (sql, params) => (await query(sql, params))[0] as never,
+    transaction: (fn) =>
+      lite.transaction((tx) => fn({ query: async (sql, params) => (await tx.query(sql, params)).rows as never })),
+    close: () => lite.close(),
+  };
+}
+
+export const WELCOME_DOC_ID = "00000000-0000-4000-8000-000000000001";
 
 const WELCOME_HTML = `<h1>Welcome to Ajaia Docs</h1>
 <p>This document was created by <strong>Alice</strong> and shared with <strong>Bob</strong> as an <em>editor</em>.</p>
@@ -73,20 +133,27 @@ const WELCOME_HTML = `<h1>Welcome to Ajaia Docs</h1>
 <li><p>Refresh the page and everything is still here</p></li>
 </ol>`;
 
-/** Idempotent: only seeds when there are no users yet. */
-function seed(db: DB) {
-  const { count } = db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
+/** Only seeds an empty database. Runs inside the migration lock. */
+async function seed(tx: Queryable) {
+  const [{ count }] = await tx.query<{ count: number }>("SELECT COUNT(*)::int AS count FROM users");
   if (count > 0) return;
 
-  const insertUser = db.prepare("INSERT INTO users (email, name, password_hash) VALUES (?, ?, ?)");
-  const ids = DEMO_USERS.map((u) => Number(insertUser.run(u.email, u.name, hashPassword(DEMO_PASSWORD)).lastInsertRowid));
-
-  const docId = randomUUID();
-  db.prepare("INSERT INTO documents (id, owner_id, title, content) VALUES (?, ?, ?, ?)").run(
-    docId,
+  const ids: number[] = [];
+  for (const u of DEMO_USERS) {
+    const [row] = await tx.query<{ id: number }>(
+      "INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3) RETURNING id",
+      [u.email, u.name, hashPassword(DEMO_PASSWORD)],
+    );
+    ids.push(row.id);
+  }
+  await tx.query("INSERT INTO documents (id, owner_id, title, content) VALUES ($1, $2, $3, $4)", [
+    WELCOME_DOC_ID,
     ids[0],
     "Welcome to Ajaia Docs",
     WELCOME_HTML,
-  );
-  db.prepare("INSERT INTO document_shares (document_id, user_id, role) VALUES (?, ?, 'editor')").run(docId, ids[1]);
+  ]);
+  await tx.query("INSERT INTO document_shares (document_id, user_id, role) VALUES ($1, $2, 'editor')", [
+    WELCOME_DOC_ID,
+    ids[1],
+  ]);
 }
