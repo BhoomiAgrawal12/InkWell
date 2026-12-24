@@ -82,6 +82,6 @@ For the optional stretch goal I picked **role-based sharing (viewer vs editor)**
 
 ## How I checked it works
 
-- **11 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, and import.
-- **A browser test** (`npm run test:e2e`) that clicks through everything in real Chrome as three users. That includes a real `.docx` import and two people editing the same doc at once. I ran it against both the local build and the Docker image that gets deployed.
+- **11 API tests** (`npm test`) for sign-in, editing, cleaning HTML, conflicts, the full owner/editor/viewer/no-access matrix, import and the demo reset. They run against a real Postgres (PGlite), not a mock.
+- **A browser test** (`npm run test:e2e`) that clicks through everything in real Chrome as three users. That includes a real `.docx` import and two people editing the same doc at once. I ran it against both the local build and the live Vercel site.
 - **TypeScript strict mode** on the server and the client.
