@@ -7,7 +7,7 @@
 - **Live app:** https://ajaia-docs-pink-six.vercel.app
 - **Code:** https://github.com/BhoomiAgrawal12/InkWell
 - **Walkthrough video:** _add video URL_ (also in `VIDEO_URL.txt`)
-- **Google Drive folder:** _add Drive folder link_
+- **Google Drive folder:** https://drive.google.com/drive/folders/1IJJOFIoS2EMZC8ADVzrlmJeZZ88HXrMA
 
 ## How to test it
 
@@ -27,6 +27,7 @@ It's hosted on Vercel with a Neon Postgres database, so everything you create st
 
 | File / folder | What it is |
 | --- | --- |
+| `ajaia-docs-source.zip` | All the source code below in one download. It's the same as the GitHub repo. |
 | `README.md` | Setup, how to run locally, tests and deploy steps |
 | `ARCHITECTURE.md` | What I prioritised, how it's built, and what I left out |
 | `AI_WORKFLOW.md` | How I used AI, what I changed, and how I checked it |
